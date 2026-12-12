@@ -1,0 +1,19 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ESP32S3_ONYX
+
+if LVGL
+
+config LV_Z_VDB_ALIGN
+	default 32
+
+config LV_Z_MEMORY_POOL_ZEPHYR_REGION
+	default y
+
+config LV_Z_MEMORY_POOL_ZEPHYR_REGION_NAME
+	default ".ext_ram.bss"
+
+endif # LVGL
+
+endif # BOARD_ESP32S3_ONYX

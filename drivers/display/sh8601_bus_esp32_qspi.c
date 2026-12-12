@@ -4,6 +4,7 @@
  */
 
 /* Include ESP-IDF HAL headers before Zephyr headers to avoid BIT() macro conflict */
+#include <esp_memory_utils.h>
 #include <esp_rom_gpio.h>
 #include <hal/spi_hal.h>
 #include <hal/spi_ll.h>
@@ -12,22 +13,31 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/dma.h>
+#include <zephyr/drivers/dma/dma_esp32.h>
+#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/dt-bindings/clock/esp32s3_clock.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 #include "sh8601_bus.h"
 
 LOG_MODULE_REGISTER(sh8601_bus_qspi, CONFIG_DISPLAY_LOG_LEVEL);
 
-#define SH8601_OPCODE_CMD   0x02U
-#define SH8601_OPCODE_COLOR 0x32U
-#define SH8601_FIFO_BYTES   64U
-#define SH8601_APB_CLK_HZ   80000000U
+#define SH8601_OPCODE_CMD      0x02U
+#define SH8601_OPCODE_COLOR    0x32U
+#define SH8601_FIFO_BYTES      64U
+/* 8 * 4092 B = 32736 B: 4-byte aligned, under SPI2 18-bit DMA cap & 16-desc limit */
+#define SH8601_DMA_MAX_BYTES   32736U
+#define SH8601_DMA_TIMEOUT_MS  500U
+#define SH8601_APB_CLK_HZ      80000000U
 
 struct sh8601_qspi_host {
 	spi_hal_context_t hal;
 	spi_hal_dev_config_t dev_cfg;
 	struct gpio_dt_spec cs_gpio;
+	struct k_sem done_sem;
+	bool dma_ready;
 };
 
 static struct sh8601_qspi_host s_qspi;
@@ -45,6 +55,60 @@ static int esp32_gpio_num_from_spec(const struct gpio_dt_spec *spec)
 static inline void qspi_cs_set(bool active)
 {
 	gpio_pin_set_dt(&s_qspi.cs_gpio, active ? 1 : 0);
+}
+
+static void qspi_isr(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	spi_ll_disable_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+	spi_ll_clear_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+	k_sem_give(&s_qspi.done_sem);
+}
+
+static bool qspi_buf_is_dma_capable(const uint8_t *buf)
+{
+	if (esp_ptr_dma_capable(buf)) {
+		return true;
+	}
+#if defined(CONFIG_ESP_SPIRAM)
+	if (esp_ptr_dma_ext_capable(buf)) {
+		return true;
+	}
+#endif
+	return false;
+}
+
+static int qspi_init_dma_irq(const struct sh8601_bus_cfg *bus)
+{
+	int ret;
+
+	k_sem_init(&s_qspi.done_sem, 0, 1);
+	s_qspi.dma_ready = false;
+
+	if (bus->dma_dev == NULL || bus->dma_tx_ch == 0xFFU) {
+		LOG_WRN("No DMA specifier in DT; falling back to FIFO");
+		return 0;
+	}
+
+	if (!device_is_ready(bus->dma_dev)) {
+		LOG_WRN("DMA controller not ready; falling back to FIFO");
+		return 0;
+	}
+
+	spi_ll_disable_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+	spi_ll_clear_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+
+	ret = esp_intr_alloc(spi_periph_signal[SPI2_HOST].irq,
+			     ESP_PRIO_TO_FLAGS(1),
+			     (intr_handler_t)qspi_isr, NULL, NULL);
+	if (ret != 0) {
+		LOG_WRN("SPI2 IRQ alloc failed (%d); falling back to FIFO", ret);
+		return 0;
+	}
+
+	s_qspi.dma_ready = true;
+	return 0;
 }
 
 static int qspi_init(const struct device *dev)
@@ -112,6 +176,7 @@ static int qspi_init(const struct device *dev)
 	}
 
 	spi_hal_init(&s_qspi.hal, SPI2_HOST);
+	spi_ll_enable_clock(SPI2_HOST, true);
 
 	spi_hal_timing_param_t timing_param = {
 		.clk_src_hz = SH8601_APB_CLK_HZ,
@@ -132,7 +197,14 @@ static int qspi_init(const struct device *dev)
 	spi_hal_cal_clock_conf(&timing_param, &s_qspi.dev_cfg.timing_conf);
 	spi_hal_setup_device(&s_qspi.hal, &s_qspi.dev_cfg);
 
-	LOG_INF("ESP32 QSPI bridge ready (freq=%d Hz)", s_qspi.dev_cfg.timing_conf.real_freq);
+	ret = qspi_init_dma_irq(bus);
+	if (ret < 0) {
+		return ret;
+	}
+
+	LOG_INF("ESP32 QSPI bridge ready (freq=%d Hz, dma=%d ch=%u)",
+		s_qspi.dev_cfg.timing_conf.real_freq, s_qspi.dma_ready,
+		bus->dma_tx_ch);
 	return 0;
 }
 
@@ -158,6 +230,7 @@ static int qspi_tx_cmd(const struct device *dev, uint8_t cmd,
 		},
 	};
 
+	spi_ll_dma_tx_enable(s_qspi.hal.hw, false);
 	qspi_cs_set(true);
 	spi_hal_setup_trans(&s_qspi.hal, &s_qspi.dev_cfg, &trans);
 	spi_hal_enable_data_line(s_qspi.hal.hw, len > 0U, false);
@@ -171,21 +244,15 @@ static int qspi_tx_cmd(const struct device *dev, uint8_t cmd,
 	return 0;
 }
 
-static int qspi_tx_pixels(const struct device *dev, uint8_t cmd,
-			  const uint8_t *data, size_t len)
+static int qspi_tx_pixels_fifo(uint8_t cmd, const uint8_t *data, size_t len)
 {
-	ARG_UNUSED(dev);
-
 	bool first = true;
 	size_t offset = 0;
 
+	spi_ll_dma_tx_enable(s_qspi.hal.hw, false);
 	qspi_cs_set(true);
 	while (offset < len) {
-		size_t chunk = len - offset;
-
-		if (chunk > SH8601_FIFO_BYTES) {
-			chunk = SH8601_FIFO_BYTES;
-		}
+		size_t chunk = MIN(len - offset, SH8601_FIFO_BYTES);
 
 		spi_hal_trans_config_t trans = {
 			.cmd = first ? SH8601_OPCODE_COLOR : 0,
@@ -216,6 +283,108 @@ static int qspi_tx_pixels(const struct device *dev, uint8_t cmd,
 	}
 	qspi_cs_set(false);
 	return 0;
+}
+
+static int qspi_tx_pixels_dma(const struct sh8601_bus_cfg *bus, uint8_t cmd,
+			      const uint8_t *data, size_t len)
+{
+	bool first = true;
+	size_t offset = 0;
+	int ret = 0;
+
+	qspi_cs_set(true);
+	while (offset < len) {
+		size_t chunk = MIN(len - offset, SH8601_DMA_MAX_BYTES);
+		struct dma_block_config blk = {
+			.source_address = (uint32_t)(data + offset),
+			.block_size = (uint32_t)chunk,
+		};
+		struct dma_config dma_cfg = {
+			.dma_slot = ESP_GDMA_TRIG_PERIPH_SPI2,
+			.channel_direction = MEMORY_TO_PERIPHERAL,
+			.source_burst_length = 32U,
+			.dest_burst_length = 32U,
+			.block_count = 1,
+			.head_block = &blk,
+		};
+		spi_hal_trans_config_t trans = {
+			.cmd = first ? SH8601_OPCODE_COLOR : 0,
+			.cmd_bits = first ? 8 : 0,
+			.addr = first ? (((uint64_t)cmd) << 8) : 0,
+			.addr_bits = first ? 24 : 0,
+			.dummy_bits = 0,
+			.tx_bitlen = (int)(chunk * 8U),
+			.rx_bitlen = 0,
+			.send_buffer = (uint8_t *)(data + offset),
+			.rcv_buffer = NULL,
+			.line_mode = {
+				.cmd_lines = 1,
+				.addr_lines = 1,
+				.data_lines = 4,
+			},
+		};
+
+		spi_hal_setup_trans(&s_qspi.hal, &s_qspi.dev_cfg, &trans);
+
+		ret = dma_config(bus->dma_dev, bus->dma_tx_ch, &dma_cfg);
+		if (ret < 0) {
+			LOG_ERR("DMA config failed: %d", ret);
+			break;
+		}
+
+		spi_ll_dma_tx_fifo_reset(s_qspi.hal.hw);
+		spi_ll_outfifo_empty_clr(s_qspi.hal.hw);
+		spi_ll_dma_tx_enable(s_qspi.hal.hw, true);
+
+		ret = dma_start(bus->dma_dev, bus->dma_tx_ch);
+		if (ret < 0) {
+			LOG_ERR("DMA start failed: %d", ret);
+			spi_ll_dma_tx_enable(s_qspi.hal.hw, false);
+			break;
+		}
+
+		spi_hal_enable_data_line(s_qspi.hal.hw, true, false);
+		k_sem_reset(&s_qspi.done_sem);
+		spi_ll_clear_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+		spi_ll_enable_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+
+		spi_hal_user_start(&s_qspi.hal);
+
+		ret = k_sem_take(&s_qspi.done_sem, K_MSEC(SH8601_DMA_TIMEOUT_MS));
+		spi_ll_disable_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
+		if (s_qspi.hal.hw->dma_int_raw.outfifo_empty_err) {
+			LOG_WRN_ONCE("QSPI DMA TX FIFO underrun detected");
+		}
+		(void)dma_stop(bus->dma_dev, bus->dma_tx_ch);
+		spi_ll_dma_tx_enable(s_qspi.hal.hw, false);
+
+		if (ret < 0) {
+			LOG_ERR("QSPI DMA timeout (%d)", ret);
+			break;
+		}
+
+		first = false;
+		offset += chunk;
+	}
+	qspi_cs_set(false);
+	return ret;
+}
+
+static int qspi_tx_pixels(const struct device *dev, uint8_t cmd,
+			  const uint8_t *data, size_t len)
+{
+	const struct sh8601_bus_cfg *bus = dev->config;
+
+	if (len == 0U || data == NULL) {
+		return 0;
+	}
+
+	if (s_qspi.dma_ready && len > SH8601_FIFO_BYTES &&
+	    qspi_buf_is_dma_capable(data)) {
+		return qspi_tx_pixels_dma(bus, cmd, data, len);
+	}
+
+	return qspi_tx_pixels_fifo(cmd, data, len);
 }
 
 static const struct sh8601_bus_ops s_esp32_qspi_ops = {

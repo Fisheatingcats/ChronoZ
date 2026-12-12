@@ -34,6 +34,8 @@ struct sh8601_bus_cfg {
 	struct gpio_dt_spec sclk_gpio;
 	struct gpio_dt_spec data_gpios[4];
 	size_t data_gpio_count;
+	const struct device *dma_dev;
+	uint8_t dma_tx_ch;
 };
 
 /**

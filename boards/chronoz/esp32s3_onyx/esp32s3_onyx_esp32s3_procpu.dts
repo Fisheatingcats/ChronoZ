@@ -35,6 +35,8 @@
 		i2c-0 = &i2c0;
 		/* 板载实时时钟 */
 		rtc = &pcf85063a;
+		/* PMIC 电量计 */
+		fuel-gauge = &fuel_gauge;
 		/* KEY0 / BOOT 按键 */
 		sw0 = &key0;
 		/* 看门狗：节点默认为 disabled，需要时在文件末尾加 &wdt0 { status = "okay"; }; */
@@ -194,7 +196,9 @@
 		spi-max-frequency = <DT_FREQ_M(40)>;
 		width = <368>;
 		height = <448>;
-		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+		dmas = <&dma 1>;
+		dma-names = "tx";
 		reset-gpios = <&tca9554 0 GPIO_ACTIVE_LOW>;
 		backlight-gpios = <&tca9554 1 GPIO_ACTIVE_HIGH>;
 		tear-effect-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;

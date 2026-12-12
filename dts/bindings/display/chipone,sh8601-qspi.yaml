@@ -12,7 +12,8 @@ properties:
     type: int
     required: true
     description: |
-      Initial pixel format of the panel (PANEL_PIXEL_FORMAT_RGB_565 or RGB_888).
+      Initial pixel format of the panel (PANEL_PIXEL_FORMAT_RGB_565X,
+      PANEL_PIXEL_FORMAT_RGB_565, or PANEL_PIXEL_FORMAT_RGB_888).
 
   reset-gpios:
     type: phandle-array
@@ -33,6 +34,14 @@ properties:
   data-gpios:
     type: phandle-array
     description: QSPI data GPIOs [D0, D1, D2, D3] when using 4-wire QSPI adapter.
+
+  dmas:
+    type: phandle-array
+    description: Optional DMA TX specifier for non-blocking zero-copy pixel bursts.
+
+  dma-names:
+    type: string-array
+    description: DMA channel name ("tx").
 
   red-blue-swap:
     type: boolean
