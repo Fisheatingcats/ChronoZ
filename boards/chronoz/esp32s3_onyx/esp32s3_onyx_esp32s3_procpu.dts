@@ -1,38 +1,246 @@
+/*
+ * Copyright (c) 2026 ChronoZ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * 板级设备树：文件名格式为 <board>_<soc>_<cpucluster>.dts，
+ * 对应构建目标 esp32s3_onyx/esp32s3/procpu。
+ * 硬件：Waveshare ESP32-S3-Touch-AMOLED-1.8（16MB Flash / 8MB Octal PSRAM）。
+ */
+
 /dts-v1/;
 
+/* SoC 通用定义：CPU、SRAM、片上外设控制器节点 */
 #include <espressif/esp32s3/esp32s3.dtsi>
+/* 16MB Flash 分区表：镜像偏移 0x0；amp = asymmetric multi-processing，额外预留从核(appcpu)镜像槽位 */
 #include <espressif/partitions_0x0_amp_16M.dtsi>
+/* 按键事件码：INPUT_KEY_0 */
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+/* 显示面板相关宏（如 PANEL_PIXEL_FORMAT_*）；当前 dts 未使用其中宏 */
+#include <zephyr/dt-bindings/display/panel.h>
+/* 板级引脚复用状态（pinctrl） */
+#include "esp32s3_onyx-pinctrl.dtsi"
 
 / {
-	model = "ChronoZ ESP32-S3 Onyx (Waveshare 1.8 AMOLED)";
+	/* 板卡型号（显示用）与兼容字符串 */
+	model = "ChronoZ ESP32-S3 Onyx (Waveshare 1.8 AMOLED / AXP2101)";
 	compatible = "chronoz,esp32s3-onyx";
 
+	/* 别名：供应用用 DT_ALIAS() 按固定名字引用设备 */
 	aliases {
+		/* 原生 USB Serial/JTAG */
 		uart-0 = &usb_serial;
+		/* I2C0：TCA9554 / AXP2101 / FT3168 / PCF85063A */
+		i2c-0 = &i2c0;
+		/* 板载实时时钟 */
+		rtc = &pcf85063a;
+		/* KEY0 / BOOT 按键 */
+		sw0 = &key0;
+		/* 看门狗：节点默认为 disabled，需要时在文件末尾加 &wdt0 { status = "okay"; }; */
 		watchdog0 = &wdt0;
 	};
 
+	/* 系统级选择：决定 Zephyr 启动时使用哪个设备 */
 	chosen {
+		/* 系统 SRAM：SRAM1（0x3fc88000 起，416 KB） */
 		zephyr,sram = &sram1;
+		/* 日志控制台与 shell 串口：原生 USB Serial/JTAG */
 		zephyr,console = &usb_serial;
 		zephyr,shell-uart = &usb_serial;
+		/* 片上 Flash，以及应用镜像所在分区 slot0_partition（image-0，偏移 0x20000） */
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &slot0_partition;
+		/* 默认触摸设备 */
+		zephyr,touch = &ft3168;
+		zephyr,display = &sh8601_display;
+	};
+
+	/* 板载按键：GPIO0，内部上拉，低电平有效 */
+	gpio_keys {
+		compatible = "gpio-keys";
+
+		key0: button_0 {
+			label = "KEY0 / BOOT";
+			gpios = <&gpio0 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	/*
+	 * 尚未有 Zephyr 上游绑定或需直控的板级引脚：
+	 * - LCD SH8601 (368x448 QSPI): CS=GPIO12, SCLK=GPIO11, D0..D3=GPIO4..7, TE=GPIO13,
+	 *   RST=EXIO0, PWR_EN=EXIO1
+	 * - Audio PA 使能: GPIO46 (&gpio1 14)
+	 * - ES8311 I2C 地址: 0x30 (位于 &i2c0)
+	 * 应用通过 GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), <属性名>) 获取；
+	 * 目前 src/sh8601_qspi.c 只引用了 lcd-rst-gpios 与 lcd-pwr-gpios。
+	 */
+	zephyr,user {
+		/* LCD QSPI 片选（软件控制） */
+		lcd-cs-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
+		/* LCD TE（撕裂效应）同步信号 */
+		lcd-te-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+		/* LCD QSPI 数据线 D2 / D3 */
+		lcd-data2-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		lcd-data3-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		/* LCD 复位：TCA9554 EXIO0 */
+		lcd-rst-gpios = <&tca9554 0 GPIO_ACTIVE_LOW>;
+		/* LCD 供电使能：TCA9554 EXIO1 */
+		lcd-pwr-gpios = <&tca9554 1 GPIO_ACTIVE_HIGH>;
+		/* 音频功放使能：GPIO46（&gpio1 的第 14 号引脚） */
+		audio-pa-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
 	};
 };
 
+/* 原生 USB Serial/JTAG：作为控制台 / shell 串口 */
 &usb_serial {
 	status = "okay";
 };
 
+/* GPIO 控制器：gpio0 = 引脚 0..31，gpio1 = 引脚 32..53 */
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/* 片上 Flash：16MB（须与分区表 partitions_0x0_amp_16M.dtsi 匹配） */
 &flash0 {
 	reg = <0x0 DT_SIZE_M(16)>;
 };
 
+/* 外部 PSRAM：8MB Octal；该值会被推导为 CONFIG_ESP_SPIRAM_SIZE */
 &psram0 {
 	size = <DT_SIZE_M(8)>;
 };
 
-&wdt0 {
+/* I2C0 总线（400 kHz）：SDA=GPIO15, SCL=GPIO14 */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+
+	/* 8 位 I2C IO 扩展器：EXIO0=LCD 复位, EXIO1=LCD 供电, EXIO2=触摸复位, EXIO7=SD 片选 */
+	tca9554: tca9554@20 {
+		compatible = "ti,tca9554";
+		reg = <0x20>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
+	};
+
+	/* PMIC：充电管理、电量计与 DCDC 稳压器 */
+	axp2101: axp2101@34 {
+		compatible = "x-powers,axp2101";
+		reg = <0x34>;
+
+		/* 充电器：最大恒流 500 mA，恒压 4.2 V，终止电流 100 mA */
+		charger: charger {
+			compatible = "x-powers,axp2101-charger";
+			constant-charge-current-max-microamp = <500000>;
+			constant-charge-voltage-max-microvolt = <4200000>;
+			charge-term-current-microamp = <100000>;
+		};
+
+		/* 电量计 */
+		fuel_gauge: fuel-gauge {
+			compatible = "x-powers,axp2101-fuel-gauge";
+		};
+
+		/* 稳压器：当前只配置 DCDC1 = 3.3 V，上电即使能 */
+		regulators {
+			compatible = "x-powers,axp2101-regulator";
+
+			dcdc1 {
+				regulator-min-microvolt = <3300000>;
+				regulator-init-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-boot-on;
+			};
+		};
+	};
+
+	/* 电容触摸 FT3168：上游没有专用绑定，复用 focaltech,ft5336；INT=GPIO21，复位=EXIO2 */
+	ft3168: ft5336@38 {
+		compatible = "focaltech,ft5336";
+		reg = <0x38>;
+		int-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&tca9554 2 GPIO_ACTIVE_LOW>;
+	};
+
+	/* 实时时钟 PCF85063A */
+	pcf85063a: pcf85063a@51 {
+		compatible = "nxp,pcf85063a";
+		reg = <0x51>;
+	};
+};
+
+/* SH8601 AMOLED (368x448 QSPI) 挂载在 &spi2，由 out-of-tree 驱动接管 */
+&spi2 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&spim2_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
+
+	sh8601_display: sh8601@0 {
+		compatible = "chipone,sh8601";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(40)>;
+		width = <368>;
+		height = <448>;
+		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+		reset-gpios = <&tca9554 0 GPIO_ACTIVE_LOW>;
+		backlight-gpios = <&tca9554 1 GPIO_ACTIVE_HIGH>;
+		tear-effect-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+		sclk-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+		data-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>,
+			     <&gpio0 5 GPIO_ACTIVE_HIGH>,
+			     <&gpio0 6 GPIO_ACTIVE_HIGH>,
+			     <&gpio0 7 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* MicroSD 卡槽 (SPI3: MOSI=GPIO1, MISO=GPIO3, SCLK=GPIO2, CS=TCA9554 EXIO7) */
+/* 片选由 TCA9554 EXIO7 提供（软件片选） */
+&spi3 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&spim3_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&tca9554 7 GPIO_ACTIVE_LOW>;
+
+	/* SD 卡槽（SPI 模式，20 MHz） */
+	sdcard: sdcard@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+		spi-max-frequency = <20000000>;
+
+		/* 磁盘设备：名称 "SD"，供 disk_access 等接口使用 */
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+	};
+};
+
+/* ES8311 I2S0 音频总线 (MCLK=GPIO16, BCLK=GPIO9, LRCK=GPIO45, DOUT=GPIO8, DIN=GPIO10) */
+/* I2S0 的收发通道由 SoC dtsi 中的 dmas 指向 &dma */
+&i2s0 {
+	status = "okay";
+	pinctrl-0 = <&i2s0_default>;
+	pinctrl-names = "default";
+};
+
+/* 通用 DMA 控制器（GDMA）：供 I2S0 等外设使用 */
+&dma {
 	status = "okay";
 };

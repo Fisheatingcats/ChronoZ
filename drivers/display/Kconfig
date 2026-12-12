@@ -1,0 +1,32 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SH8601
+	bool "Chipone SH8601 QSPI/SPI AMOLED display driver"
+	default y
+	depends on DT_HAS_CHIPONE_SH8601_ENABLED
+	select SPI
+	help
+	  Enable out-of-tree SH8601 display driver using Factory + Bridge pattern.
+
+if SH8601
+
+choice SH8601_BUS_BACKEND
+	prompt "SH8601 bus bridge backend"
+	default SH8601_BUS_ESP32_QSPI if SOC_SERIES_ESP32S3
+	default SH8601_BUS_SPI
+
+config SH8601_BUS_ESP32_QSPI
+	bool "ESP32-S3 1-1-4 QSPI bus adapter"
+	depends on SOC_SERIES_ESP32S3
+	help
+	  High-speed 4-wire QSPI bridge implementation using ESP32-S3 GPSPI HAL.
+
+config SH8601_BUS_SPI
+	bool "Generic Zephyr 1-wire SPI bus adapter"
+	help
+	  Portable 1-wire SPI bridge implementation via Zephyr spi_write_dt().
+
+endchoice
+
+endif # SH8601

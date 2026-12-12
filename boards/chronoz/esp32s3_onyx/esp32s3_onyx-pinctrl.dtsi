@@ -1,0 +1,71 @@
+/*
+ * Copyright (c) 2026 ChronoZ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * 板级引脚复用（pinctrl）定义。
+ * 每个节点是一个“引脚状态”（如 i2c0_default），由板级 dts 中外设节点的
+ * pinctrl-0 / pinctrl-names 引用；引脚宏定义见 esp32s3-pinctrl.h。
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+&pinctrl {
+	/* I2C0: TCA9554(0x20), AXP2101(0x34), FT3168(0x38), PCF85063(0x51), ES8311(0x30) */
+	/* SDA=GPIO15, SCL=GPIO14；开漏输出 + 内部上拉，空闲为高电平 */
+	i2c0_default: i2c0_default {
+		group1 {
+			pinmux = <I2C0_SDA_GPIO15>,
+				 <I2C0_SCL_GPIO14>;
+			bias-pull-up;
+			drive-open-drain;
+			output-high;
+		};
+	};
+
+	/* SPI2: SH8601 AMOLED (368x448) QSPI base lines (DATA2=GPIO6, DATA3=GPIO7 reserved) */
+	/*
+	 * SCLK=GPIO11, D1(MISO)=GPIO5, D0(MOSI)=GPIO4。
+	 * 注意：当前板级 dts 没有节点引用该状态——SPI2 由 src/sh8601_qspi.c
+	 * 直接配置引脚并以 1-1-4 QSPI 模式驱动（含 D2/D3 与软件 CS）。
+	 */
+	spim2_default: spim2_default {
+		group1 {
+			pinmux = <SPIM2_SCLK_GPIO11>,
+				 <SPIM2_MISO_GPIO5>;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO4>;
+			output-low;
+		};
+	};
+
+	/* SPI3: MicroSD card (CS managed via TCA9554 EXIO7) */
+	/* SCLK=GPIO2, MISO=GPIO3, MOSI=GPIO1；MOSI 初始为低电平 */
+	spim3_default: spim3_default {
+		group1 {
+			pinmux = <SPIM3_SCLK_GPIO2>,
+				 <SPIM3_MISO_GPIO3>;
+		};
+
+		group2 {
+			pinmux = <SPIM3_MOSI_GPIO1>;
+			output-low;
+		};
+	};
+
+	/* I2S0: ES8311 Audio Codec */
+	/* MCLK=GPIO16, BCLK=GPIO9, WS(LRCK)=GPIO45, DOUT=GPIO8, DIN=GPIO10 */
+	/* 注意：GPIO45 是 ESP32-S3 的启动绑带引脚（VDD_SPI 电压选择），复位期间不应被外部拉低 */
+	i2s0_default: i2s0_default {
+		group1 {
+			pinmux = <I2S0_MCLK_GPIO16>,
+				 <I2S0_O_BCK_GPIO9>,
+				 <I2S0_O_WS_GPIO45>,
+				 <I2S0_O_SD_GPIO8>,
+				 <I2S0_I_SD_GPIO10>;
+		};
+	};
+};

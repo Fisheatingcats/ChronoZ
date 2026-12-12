@@ -1,8 +1,16 @@
+# 板级默认配置：文件名 <board>_<soc>_<cpucluster>_defconfig，
+# 对应构建目标 esp32s3_onyx/esp32s3/procpu。应用级配置写在工程根目录的 prj.conf。
+
+# 串口控制台：控制台与 shell 使用原生 USB Serial/JTAG（见 dts 的 chosen）
 CONFIG_CONSOLE=y
 CONFIG_UART_CONSOLE=y
 CONFIG_SERIAL=y
+
+# GPIO：按键、触摸 INT、LCD 与 SPI 引脚等
 CONFIG_GPIO=y
 
 # 开启 ESP32-S3 8MB Octal PSRAM 支持
+# - Zephyr 4.5.0 中的符号名是 CONFIG_SPIRAM_MODE_OCT（没有 CONFIG_ESP_SPIRAM_MODE_OCT）
+# - 容量不在这里配置：由 dts 中 psram0 { size = <DT_SIZE_M(8)>; } 推导为 CONFIG_ESP_SPIRAM_SIZE=8388608
 CONFIG_ESP_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y

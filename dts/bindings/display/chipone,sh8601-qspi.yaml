@@ -1,0 +1,39 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+description: Chipone SH8601 QSPI/SPI AMOLED display controller
+
+compatible: "chipone,sh8601"
+
+include: ["spi-device.yaml", "display-controller.yaml"]
+
+properties:
+  pixel-format:
+    type: int
+    required: true
+    description: |
+      Initial pixel format of the panel (PANEL_PIXEL_FORMAT_RGB_565 or RGB_888).
+
+  reset-gpios:
+    type: phandle-array
+    description: Reset GPIO (active low).
+
+  backlight-gpios:
+    type: phandle-array
+    description: Panel power / backlight enable GPIO (active high).
+
+  tear-effect-gpios:
+    type: phandle-array
+    description: Tearing effect (TE) input GPIO.
+
+  sclk-gpios:
+    type: phandle-array
+    description: QSPI clock GPIO when using direct QSPI bus adapter.
+
+  data-gpios:
+    type: phandle-array
+    description: QSPI data GPIOs [D0, D1, D2, D3] when using 4-wire QSPI adapter.
+
+  red-blue-swap:
+    type: boolean
+    description: Swap red and blue color channels (BGR order).

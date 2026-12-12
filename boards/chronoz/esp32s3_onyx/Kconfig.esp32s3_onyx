@@ -1,4 +1,11 @@
+# 板级 Kconfig：文件名必须为 Kconfig.<board_name>，由构建系统自动加载。
+# BOARD_ESP32S3_ONYX 以及带目标的 BOARD_ESP32S3_ONYX_ESP32S3_PROCPU / _APPCPU
+# 由构建系统根据 -b 参数自动生成，这里只补充它们要 select 的 SoC 符号。
+
 config BOARD_ESP32S3_ONYX
+	# 板卡基于 ESP32-S3
 	select SOC_ESP32S3
+	# 构建目标为 esp32s3_onyx/esp32s3/procpu 时选中主核
 	select SOC_ESP32S3_PROCPU if BOARD_ESP32S3_ONYX_ESP32S3_PROCPU
+	# 构建目标为 esp32s3_onyx/esp32s3/appcpu 时选中从核（当前未提供 appcpu 的 dts / defconfig）
 	select SOC_ESP32S3_APPCPU if BOARD_ESP32S3_ONYX_ESP32S3_APPCPU

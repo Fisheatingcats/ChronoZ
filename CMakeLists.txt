@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20.0)
 
-# 注册自定义开发板根目录（必须在 find_package 之前）
 list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+list(APPEND ZEPHYR_EXTRA_MODULES ${CMAKE_CURRENT_SOURCE_DIR})
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(ChronoZ)

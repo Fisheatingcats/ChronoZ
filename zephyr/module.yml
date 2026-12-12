@@ -1,0 +1,6 @@
+name: chronoz_drivers
+build:
+  cmake: drivers
+  kconfig: drivers/Kconfig
+  settings:
+    dts_root: .

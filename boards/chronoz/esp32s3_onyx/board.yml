@@ -1,6 +1,16 @@
+# ChronoZ 自定义开发板元数据（HWMv2）
+# 目录约定：boards/<vendor>/<board_name>/，目录名必须与 name 一致。
+
 board:
+  # 板卡名：west build -b <name>/<soc>/<cpucluster> 中的 <name>
   name: esp32s3_onyx
+  # 完整名称：用于 west boards 等命令的显示
   full_name: ChronoZ ESP32-S3 Onyx (Waveshare 1.8 AMOLED)
+  # 厂商名：对应 boards/chronoz/
   vendor: chronoz
+  # 板卡所基于的 SoC
+  # 构建目标由 SoC 的 cpucluster 决定，可用目标为：
+  #   esp32s3_onyx/esp32s3/procpu  主核（当前唯一提供 dts / defconfig 的目标）
+  #   esp32s3_onyx/esp32s3/appcpu  从核（需补齐 *_appcpu.dts / *_appcpu_defconfig 才能构建）
   socs:
     - name: esp32s3
