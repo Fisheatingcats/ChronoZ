@@ -1,0 +1,6 @@
+board:
+  name: esp32s3_onyx
+  full_name: ChronoZ ESP32-S3 Onyx (Waveshare 1.8 AMOLED)
+  vendor: chronoz
+  socs:
+    - name: esp32s3
