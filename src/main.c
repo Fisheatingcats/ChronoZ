@@ -11,14 +11,19 @@
 #include <zephyr/logging/log.h>
 
 #include "app/ui/ui_manager.h"
+#include "pm_svc.h"
 #include "storage_svc.h"
 #include "zbus_chans.h"
 
 LOG_MODULE_REGISTER(cz_main, LOG_LEVEL_INF);
 
-static void cz_key_input_cb(struct input_event *evt, void *user_data)
+static void cz_input_event_cb(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
+
+	if (evt->type == INPUT_EV_ABS || evt->type == INPUT_EV_KEY) {
+		cz_pm_notify_activity();
+	}
 
 	if (evt->type == INPUT_EV_KEY && evt->code == INPUT_KEY_0 && evt->value == 1) {
 		LOG_INF("KEY0 pressed -> toggle factory test menu");
@@ -26,7 +31,7 @@ static void cz_key_input_cb(struct input_event *evt, void *user_data)
 	}
 }
 
-INPUT_CALLBACK_DEFINE(NULL, cz_key_input_cb, NULL);
+INPUT_CALLBACK_DEFINE(NULL, cz_input_event_cb, NULL);
 
 int main(void)
 {
@@ -62,6 +67,11 @@ int main(void)
 	if (ret < 0) {
 		LOG_ERR("Watch service init failed: %d", ret);
 		return ret;
+	}
+
+	ret = cz_pm_svc_init();
+	if (ret < 0) {
+		LOG_WRN("PM service init warning: %d", ret);
 	}
 
 	ret = cz_ui_init();

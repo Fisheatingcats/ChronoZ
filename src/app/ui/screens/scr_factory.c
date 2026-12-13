@@ -11,6 +11,7 @@
 #include <zephyr/sys/util.h>
 
 #include "fonts/cz_fonts.h"
+#include "pm_svc.h"
 #include "storage_svc.h"
 
 struct cz_factory_menu_ctx {
@@ -143,8 +144,8 @@ static lv_obj_t *cz_fmenu_on_create(void *param)
 				 "点击开始 9点坐标校准",
 				 &s_fmenu.cal_sub_lbl, cz_fmenu_open_cal_cb);
 
-	(void)cz_fmenu_make_card(scr, 186, "2. RTC 与 电量状态", 0x29D170U,
-				 "10:08:00 · 86%",
+	(void)cz_fmenu_make_card(scr, 186, "2. RTC · 电量 · CPU主频", 0x29D170U,
+				 "10:08:00 · 86% · 240MHz",
 				 &s_fmenu.hw_sub_lbl, NULL);
 
 	(void)cz_fmenu_make_card(scr, 290, "3. 清除出厂参数", 0xFA7805U,
@@ -169,12 +170,13 @@ static void cz_fmenu_on_destroy(lv_obj_t *root)
 static void cz_fmenu_on_state_update(lv_obj_t *root,
 				     const struct cz_watch_state_msg *st)
 {
-	char buf[48];
+	uint32_t mhz = (st->cpu_mhz != 0U) ? st->cpu_mhz : cz_pm_get_cpu_mhz();
+	char buf[56];
 
 	ARG_UNUSED(root);
-	snprintf(buf, sizeof(buf), "%02u:%02u:%02u · %u%% (%u.%02uV)",
+	snprintf(buf, sizeof(buf), "%02u:%02u:%02u · %u%% %u.%02uV · %uMHz",
 		 st->hour, st->min, st->sec, st->battery_pct,
-		 st->battery_mv / 1000U, (st->battery_mv % 1000U) / 10U);
+		 st->battery_mv / 1000U, (st->battery_mv % 1000U) / 10U, mhz);
 	cz_ui_set_label_if_changed(s_fmenu.hw_sub_lbl, buf);
 }
 

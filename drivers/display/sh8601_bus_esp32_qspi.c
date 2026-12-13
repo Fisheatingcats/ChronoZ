@@ -4,6 +4,7 @@
  */
 
 /* Include ESP-IDF HAL headers before Zephyr headers to avoid BIT() macro conflict */
+#include <string.h>
 #include <esp_memory_utils.h>
 #include <esp_rom_gpio.h>
 #include <hal/spi_hal.h>
@@ -41,6 +42,8 @@ struct sh8601_qspi_host {
 };
 
 static struct sh8601_qspi_host s_qspi;
+/* Ping-pong internal SRAM bounce buffers for PSRAM-backed framebuffers */
+static uint8_t __aligned(32) s_dma_bounce[2][SH8601_DMA_MAX_BYTES];
 
 static int esp32_gpio_num_from_spec(const struct gpio_dt_spec *spec)
 {
@@ -288,15 +291,22 @@ static int qspi_tx_pixels_fifo(uint8_t cmd, const uint8_t *data, size_t len)
 static int qspi_tx_pixels_dma(const struct sh8601_bus_cfg *bus, uint8_t cmd,
 			      const uint8_t *data, size_t len)
 {
+	bool use_bounce = esp_ptr_external_ram(data);
 	bool first = true;
 	size_t offset = 0;
+	uint8_t buf_idx = 0U;
 	int ret = 0;
+
+	if (use_bounce) {
+		memcpy(s_dma_bounce[0], data, MIN(len, SH8601_DMA_MAX_BYTES));
+	}
 
 	qspi_cs_set(true);
 	while (offset < len) {
 		size_t chunk = MIN(len - offset, SH8601_DMA_MAX_BYTES);
+		const uint8_t *src = use_bounce ? s_dma_bounce[buf_idx] : (data + offset);
 		struct dma_block_config blk = {
-			.source_address = (uint32_t)(data + offset),
+			.source_address = (uint32_t)src,
 			.block_size = (uint32_t)chunk,
 		};
 		struct dma_config dma_cfg = {
@@ -315,7 +325,7 @@ static int qspi_tx_pixels_dma(const struct sh8601_bus_cfg *bus, uint8_t cmd,
 			.dummy_bits = 0,
 			.tx_bitlen = (int)(chunk * 8U),
 			.rx_bitlen = 0,
-			.send_buffer = (uint8_t *)(data + offset),
+			.send_buffer = (uint8_t *)src,
 			.rcv_buffer = NULL,
 			.line_mode = {
 				.cmd_lines = 1,
@@ -350,6 +360,14 @@ static int qspi_tx_pixels_dma(const struct sh8601_bus_cfg *bus, uint8_t cmd,
 
 		spi_hal_user_start(&s_qspi.hal);
 
+		/* Overlap next PSRAM->SRAM copy with active hardware DMA transfer */
+		if (use_bounce && (offset + chunk) < len) {
+			size_t next_off = offset + chunk;
+			size_t next_chunk = MIN(len - next_off, SH8601_DMA_MAX_BYTES);
+
+			memcpy(s_dma_bounce[buf_idx ^ 1U], data + next_off, next_chunk);
+		}
+
 		ret = k_sem_take(&s_qspi.done_sem, K_MSEC(SH8601_DMA_TIMEOUT_MS));
 		spi_ll_disable_intr(s_qspi.hal.hw, SPI_LL_INTR_TRANS_DONE);
 		if (s_qspi.hal.hw->dma_int_raw.outfifo_empty_err) {
@@ -365,6 +383,7 @@ static int qspi_tx_pixels_dma(const struct sh8601_bus_cfg *bus, uint8_t cmd,
 
 		first = false;
 		offset += chunk;
+		buf_idx ^= 1U;
 	}
 	qspi_cs_set(false);
 	return ret;

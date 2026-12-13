@@ -193,7 +193,7 @@
 	sh8601_display: sh8601@0 {
 		compatible = "chipone,sh8601";
 		reg = <0>;
-		spi-max-frequency = <DT_FREQ_M(40)>;
+		spi-max-frequency = <DT_FREQ_M(80)>;
 		width = <368>;
 		height = <448>;
 		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;

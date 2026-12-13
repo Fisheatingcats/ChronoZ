@@ -14,6 +14,7 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
 	src/main.c
+	src/service/pm_svc.c
 	src/service/storage_svc.c
 	src/service/watch_svc.c
 	src/app/ui/ui_manager.c
@@ -26,3 +27,7 @@ target_sources(app PRIVATE
 	src/app/ui/fonts/cz_font_zh_28.c
 	src/app/ui/fonts/cz_font_zh_16.c
 )
+
+target_sources_ifdef(CONFIG_SOC_SERIES_ESP32S3 app PRIVATE src/impl/esp32/power_impl.c)
+target_sources_ifdef(CONFIG_SOC_FAMILY_STM32   app PRIVATE src/impl/stm32/power_impl.c)
+target_sources_ifdef(CONFIG_BOARD_NATIVE_SIM   app PRIVATE src/impl/sim/power_impl.c)

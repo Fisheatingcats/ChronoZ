@@ -30,6 +30,7 @@ struct cz_watch_state_msg {
 	uint8_t alarm_hour;
 	uint8_t alarm_min;
 	bool ble_connected;
+	uint16_t cpu_mhz;
 };
 
 ZBUS_CHAN_DECLARE(cz_watch_state_chan);
@@ -38,5 +39,10 @@ ZBUS_CHAN_DECLARE(cz_watch_state_chan);
  * @brief Start watch service (RTC + PMIC fuel gauge periodic Zbus publisher).
  */
 int cz_watch_svc_init(void);
+
+/**
+ * @brief Update active CPU frequency telemetry and publish watch state immediately.
+ */
+void cz_watch_svc_set_cpu_mhz(uint16_t cpu_mhz);
 
 #endif /* CHRONOZ_SERVICE_ZBUS_CHANS_H_ */

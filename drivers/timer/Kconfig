@@ -1,0 +1,13 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+config ESP32S3_FIXED_SYSTIMER
+	bool "ESP32-S3 fixed 16 MHz hardware SYSTIMER system clock"
+	depends on SOC_SERIES_ESP32S3 && !XTENSA_TIMER
+	select TICKLESS_CAPABLE
+	select TIMER_HAS_64BIT_CYCLE_COUNTER
+	help
+	  Use ESP32-S3 hardware SYSTIMER (Counter 1 / Alarm 0, fixed 16 MHz
+	  XTAL-derived clock) as the Zephyr OS system timer instead of CPU
+	  CCOUNT, keeping OS ticks and timestamps invariant during runtime CPU
+	  frequency scaling (240 <-> 80 MHz).

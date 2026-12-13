@@ -12,6 +12,7 @@
 #include <zephyr/logging/log.h>
 
 #include "screens/scr_factory.h"
+#include "pm_svc.h"
 #include "storage_svc.h"
 #include "watchfaces/wf_view.h"
 
@@ -216,6 +217,7 @@ int cz_ui_page_replace(enum cz_page_id id, void *param)
 		ops->on_enter(new_scr);
 	}
 	cz_dispatch_state_to_top();
+	cz_pm_notify_activity();
 
 	LOG_INF("Page REPLACE -> %s (depth=%u)", ops->name, s_mgr.depth);
 	return 0;

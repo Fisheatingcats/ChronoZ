@@ -15,11 +15,15 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 
+#include "display_te_sync.h"
 #include "sh8601_bus.h"
 
 LOG_MODULE_REGISTER(sh8601, CONFIG_DISPLAY_LOG_LEVEL);
 
-#define SH8601_TE_TIMEOUT_MS 25U
+#define SH8601_TE_TIMEOUT_MS       25U
+#define SH8601_TE_DEF_PERIOD_US    16667U
+#define SH8601_TE_CHASE_MARGIN_US  1150U
+#define SH8601_TE_INIT_FULL_TX_US  9850U
 
 /*
  * Note: struct sh8601_bus_cfg MUST be the first member so bus adapters
@@ -41,11 +45,8 @@ struct sh8601_data {
 	struct k_mutex lock;
 	enum display_pixel_format pixel_format;
 	uint8_t bytes_per_pixel;
-	struct gpio_callback te_cb;
-	struct k_sem te_sem;
-	bool te_enabled;
+	struct display_te_sync te_sync;
 	bool blanked;
-	bool frame_active;
 };
 
 static int sh8601_set_window(const struct device *dev, uint16_t x, uint16_t y,
@@ -72,16 +73,6 @@ static int sh8601_set_window(const struct device *dev, uint16_t x, uint16_t y,
 				     (const uint8_t *)raset, sizeof(raset));
 }
 
-static void sh8601_te_isr(const struct device *port, struct gpio_callback *cb,
-			  uint32_t pins)
-{
-	struct sh8601_data *data = CONTAINER_OF(cb, struct sh8601_data, te_cb);
-
-	ARG_UNUSED(port);
-	ARG_UNUSED(pins);
-	k_sem_give(&data->te_sem);
-}
-
 static int sh8601_blanking_on(const struct device *dev)
 {
 	const struct sh8601_config *cfg = dev->config;
@@ -95,7 +86,7 @@ static int sh8601_blanking_on(const struct device *dev)
 	ret = data->bus_ops->tx_cmd(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
 	if (ret == 0) {
 		data->blanked = true;
-		data->frame_active = false;
+		display_te_sync_set_blanked(&data->te_sync, true);
 	}
 	k_mutex_unlock(&data->lock);
 	return ret;
@@ -114,7 +105,7 @@ static int sh8601_blanking_off(const struct device *dev)
 	ret = data->bus_ops->tx_cmd(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
 	if (ret == 0) {
 		data->blanked = false;
-		data->frame_active = false;
+		display_te_sync_set_blanked(&data->te_sync, false);
 	}
 	k_mutex_unlock(&data->lock);
 	return ret;
@@ -162,32 +153,27 @@ static int sh8601_write(const struct device *dev, uint16_t x, uint16_t y,
 
 	ret = sh8601_set_window(dev, x, y, desc);
 	if (ret < 0) {
-		data->frame_active = false;
+		display_te_sync_reset_frame(&data->te_sync);
 		goto out;
 	}
 
-	/*
-	 * Wait for the tearing-effect edge only on the first chunk of a frame.
-	 * Subsequent partial-refresh stripes stream back-to-back until
-	 * frame_incomplete clears, avoiding multi-frame stalls per refresh.
-	 */
-	if (data->te_enabled && !data->frame_active && !data->blanked) {
-		k_sem_reset(&data->te_sem);
-		if (k_sem_take(&data->te_sem, K_MSEC(SH8601_TE_TIMEOUT_MS)) < 0) {
-			LOG_DBG("TE wait timeout");
-		}
-	}
+	display_te_sync_begin_chunk(&data->te_sync, y, desc->height);
 
+	total_bytes = (size_t)desc->width * desc->height * data->bytes_per_pixel;
 	if (desc->pitch == desc->width) {
-		total_bytes = (size_t)desc->width * desc->height *
-			      data->bytes_per_pixel;
 		ret = data->bus_ops->tx_pixels(dev, MIPI_DCS_WRITE_MEMORY_START,
 					       (const uint8_t *)buf, total_bytes);
 	} else {
 		ret = sh8601_tx_strided_pixels(dev, desc, (const uint8_t *)buf);
 	}
 
-	data->frame_active = (ret == 0) ? desc->frame_incomplete : false;
+	if (ret < 0) {
+		display_te_sync_reset_frame(&data->te_sync);
+	} else {
+		display_te_sync_end_chunk(&data->te_sync, desc->width, y,
+					  desc->height, total_bytes,
+					  desc->frame_incomplete);
+	}
 
 out:
 	k_mutex_unlock(&data->lock);
@@ -282,34 +268,19 @@ static int sh8601_setup_te(const struct device *dev)
 {
 	const struct sh8601_config *cfg = dev->config;
 	struct sh8601_data *data = dev->data;
-	int ret;
+	const struct display_te_sync_cfg te_cfg = {
+		.te_gpio = cfg->te_gpio,
+		.edge = DISPLAY_TE_EDGE_DT,
+		.screen_width = cfg->width,
+		.screen_height = cfg->height,
+		.default_period_us = SH8601_TE_DEF_PERIOD_US,
+		.timeout_ms = SH8601_TE_TIMEOUT_MS,
+		.chase_margin_us = SH8601_TE_CHASE_MARGIN_US,
+		.initial_full_tx_us = SH8601_TE_INIT_FULL_TX_US,
+		.mode = DISPLAY_TE_SYNC_AUTO,
+	};
 
-	if (cfg->te_gpio.port == NULL) {
-		return 0;
-	}
-	if (!gpio_is_ready_dt(&cfg->te_gpio)) {
-		return -ENODEV;
-	}
-
-	ret = gpio_pin_configure_dt(&cfg->te_gpio, GPIO_INPUT);
-	if (ret < 0) {
-		return ret;
-	}
-
-	ret = gpio_pin_interrupt_configure_dt(&cfg->te_gpio, GPIO_INT_EDGE_TO_ACTIVE);
-	if (ret < 0) {
-		return ret;
-	}
-
-	k_sem_init(&data->te_sem, 0, 1);
-	gpio_init_callback(&data->te_cb, sh8601_te_isr, BIT(cfg->te_gpio.pin));
-	ret = gpio_add_callback(cfg->te_gpio.port, &data->te_cb);
-	if (ret < 0) {
-		return ret;
-	}
-
-	data->te_enabled = true;
-	return 0;
+	return display_te_sync_init(&data->te_sync, &te_cfg);
 }
 
 static int sh8601_panel_hw_reset(const struct device *dev)
@@ -355,7 +326,7 @@ static int sh8601_panel_init_seq(const struct device *dev)
 {
 	const struct sh8601_config *cfg = dev->config;
 	struct sh8601_data *data = dev->data;
-	const uint8_t scanline[2] = { 0x00U, 0xC8U };
+	const uint8_t scanline[2] = { 0x00U, 0x00U };
 	const uint8_t te_mode = 0x00U;
 	const uint8_t bctrl = 0x20U;
 	const uint8_t default_brightness = 0xB4U;
@@ -406,7 +377,7 @@ static int sh8601_panel_init_seq(const struct device *dev)
 	k_msleep(20);
 
 	data->blanked = false;
-	data->frame_active = false;
+	display_te_sync_set_blanked(&data->te_sync, false);
 
 	return data->bus_ops->tx_cmd(dev, MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
 				     &default_brightness, sizeof(default_brightness));
@@ -450,7 +421,7 @@ static int sh8601_init(const struct device *dev)
 	}
 
 	LOG_INF("SH8601 panel ready (%ux%u, fmt=0x%x, te=%d)",
-		cfg->width, cfg->height, data->pixel_format, data->te_enabled);
+		cfg->width, cfg->height, data->pixel_format, data->te_sync.te_enabled);
 	return 0;
 }
 

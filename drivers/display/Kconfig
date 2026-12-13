@@ -1,11 +1,38 @@
 # Copyright (c) 2026 ChronoZ
 # SPDX-License-Identifier: Apache-2.0
 
+menuconfig DISPLAY_TE_SYNC
+	bool "Generic Tearing Effect (TE) adaptive sync framework"
+	default y
+	help
+	  Panel-agnostic TE synchronization and bus-speed-adaptive scanline chase
+	  framework for RAM-backed SPI/QSPI/MCU display drivers.
+
+if DISPLAY_TE_SYNC
+
+config DISPLAY_TE_SYNC_LOG
+	bool "Log periodic TE interval and flush timing"
+	default n
+	help
+	  Periodically emit LOG_INF messages reporting measured TE period,
+	  TE wait duration, QSPI/SPI transfer duration, and timeout counts.
+
+config DISPLAY_TE_SYNC_LOG_INTERVAL_MS
+	int "TE timing log interval (ms)"
+	default 500
+	range 100 60000
+	depends on DISPLAY_TE_SYNC_LOG
+	help
+	  Minimum interval between periodic TE/flush timing log lines.
+
+endif # DISPLAY_TE_SYNC
+
 menuconfig SH8601
 	bool "Chipone SH8601 QSPI/SPI AMOLED display driver"
 	default y
 	depends on DT_HAS_CHIPONE_SH8601_ENABLED
 	select SPI
+	select DISPLAY_TE_SYNC
 	help
 	  Enable out-of-tree SH8601 display driver using Factory + Bridge pattern.
 

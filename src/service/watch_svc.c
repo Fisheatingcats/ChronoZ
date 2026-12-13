@@ -36,7 +36,8 @@ ZBUS_CHAN_DEFINE(cz_watch_state_chan,
 			 .temp_c = 24,
 			 .alarm_hour = 7U,
 			 .alarm_min = 30U,
-			 .ble_connected = true
+			 .ble_connected = true,
+			 .cpu_mhz = 240U
 		 ));
 
 static struct k_work_delayable s_watch_work;
@@ -125,6 +126,19 @@ static void cz_watch_work_handler(struct k_work *work)
 	(void)zbus_chan_pub(&cz_watch_state_chan, &msg, K_MSEC(50));
 
 	k_work_schedule(&s_watch_work, K_MSEC(CZ_WATCH_POLL_MS));
+}
+
+void cz_watch_svc_set_cpu_mhz(uint16_t cpu_mhz)
+{
+	struct cz_watch_state_msg msg;
+
+	if (zbus_chan_read(&cz_watch_state_chan, &msg, K_MSEC(20)) != 0) {
+		return;
+	}
+	if (msg.cpu_mhz != cpu_mhz) {
+		msg.cpu_mhz = cpu_mhz;
+		(void)zbus_chan_pub(&cz_watch_state_chan, &msg, K_MSEC(20));
+	}
 }
 
 int cz_watch_svc_init(void)
