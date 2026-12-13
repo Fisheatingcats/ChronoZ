@@ -1,0 +1,30 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+description: Chipone SH8601/CO5300 AMOLED display controller on SiFli LCDC QSPI
+
+compatible: "chipone,sh8601-lcdc"
+
+include: ["display-controller.yaml", "pinctrl-device.yaml"]
+
+properties:
+  pixel-format:
+    type: int
+    required: true
+    description: Initial pixel format (PANEL_PIXEL_FORMAT_RGB_565X, etc.).
+
+  reset-gpios:
+    type: phandle-array
+    description: Reset GPIO (active low).
+
+  backlight-gpios:
+    type: phandle-array
+    description: Panel power / backlight enable GPIO (active high).
+
+  tear-effect-gpios:
+    type: phandle-array
+    description: Tearing effect (TE) input GPIO.
+
+  red-blue-swap:
+    type: boolean
+    description: Swap red and blue color channels (BGR order).

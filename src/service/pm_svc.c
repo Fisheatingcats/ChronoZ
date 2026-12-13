@@ -41,7 +41,14 @@ static void cz_pm_apply_mhz(uint32_t target_mhz)
 	}
 
 	actual = cz_power_impl_get_cpu_mhz();
-	s_pm.current_mhz = (actual != 0U) ? actual : target_mhz;
+	if (actual == 0U) {
+		actual = target_mhz;
+	}
+	if (actual == s_pm.current_mhz) {
+		return;
+	}
+
+	s_pm.current_mhz = actual;
 	cz_watch_svc_set_cpu_mhz((uint16_t)s_pm.current_mhz);
 	LOG_INF("CPU freq -> %u MHz", s_pm.current_mhz);
 }

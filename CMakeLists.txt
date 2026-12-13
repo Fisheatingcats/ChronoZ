@@ -29,5 +29,6 @@ target_sources(app PRIVATE
 )
 
 target_sources_ifdef(CONFIG_SOC_SERIES_ESP32S3 app PRIVATE src/impl/esp32/power_impl.c)
+target_sources_ifdef(CONFIG_SOC_FAMILY_SF32    app PRIVATE src/impl/sifli/power_impl.c)
 target_sources_ifdef(CONFIG_SOC_FAMILY_STM32   app PRIVATE src/impl/stm32/power_impl.c)
 target_sources_ifdef(CONFIG_BOARD_NATIVE_SIM   app PRIVATE src/impl/sim/power_impl.c)

@@ -1,0 +1,13 @@
+# Copyright (c) 2026 ChronoZ
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_SF32LB52_LCHSPI_ULP
+
+if LVGL
+
+config LV_Z_VDB_ALIGN
+	default 4
+
+endif # LVGL
+
+endif # BOARD_SF32LB52_LCHSPI_ULP

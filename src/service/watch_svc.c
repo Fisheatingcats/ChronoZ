@@ -75,6 +75,7 @@ static void cz_watch_seed_rtc_if_needed(const struct device *rtc)
 
 static void cz_watch_poll_battery(struct cz_watch_state_msg *msg)
 {
+#ifdef CONFIG_FUEL_GAUGE
 	const struct device *fg = DEVICE_DT_GET_OR_NULL(DT_ALIAS(fuel_gauge));
 	union fuel_gauge_prop_val val;
 
@@ -94,6 +95,9 @@ static void cz_watch_poll_battery(struct cz_watch_state_msg *msg)
 	    fuel_gauge_get_prop(fg, FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT, &val) == 0) {
 		msg->battery_pct = MIN(val.relative_state_of_charge_pct, 100U);
 	}
+#else
+	ARG_UNUSED(msg);
+#endif
 }
 
 static void cz_watch_work_handler(struct k_work *work)

@@ -1,0 +1,8 @@
+# ChronoZ SF32LB52 LCHSPI-ULP (泰山派) HWMv2 开发板元数据
+
+board:
+  name: sf32lb52_lchspi_ulp
+  full_name: ChronoZ SF32LB52 LCHSPI-ULP (TaishanPi)
+  vendor: chronoz
+  socs:
+    - name: sf32lb525uc6

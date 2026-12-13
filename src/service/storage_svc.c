@@ -9,7 +9,9 @@
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#ifdef CONFIG_SETTINGS
 #include <zephyr/settings/settings.h>
+#endif
 
 LOG_MODULE_REGISTER(cz_storage, LOG_LEVEL_INF);
 
@@ -29,6 +31,7 @@ static void cz_factory_set_defaults(struct cz_factory_params *p)
 	p->default_brightness = CZ_DEFAULT_BRIGHTNESS;
 }
 
+#ifdef CONFIG_SETTINGS
 static int cz_settings_set(const char *name, size_t len,
 			   settings_read_cb read_cb, void *cb_arg)
 {
@@ -103,6 +106,17 @@ static void cz_storage_clear_work_handler(struct k_work *work)
 		LOG_INF("Cleared %s from Flash NVS", CZ_FACTORY_KEY);
 	}
 }
+#else
+static void cz_storage_save_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+}
+
+static void cz_storage_clear_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+}
+#endif /* CONFIG_SETTINGS */
 
 int cz_storage_svc_init(void)
 {
@@ -115,6 +129,7 @@ int cz_storage_svc_init(void)
 	k_work_init(&s_save_work, cz_storage_save_work_handler);
 	k_work_init(&s_clear_work, cz_storage_clear_work_handler);
 
+#ifdef CONFIG_SETTINGS
 	ret = settings_subsys_init();
 	if (ret < 0) {
 		LOG_ERR("settings_subsys_init failed: %d", ret);
@@ -125,6 +140,9 @@ int cz_storage_svc_init(void)
 	if (ret < 0) {
 		LOG_WRN("settings_load_subtree(cz) returned %d", ret);
 	}
+#else
+	ARG_UNUSED(ret);
+#endif
 
 	LOG_INF("Storage service ready (touch_calibrated=%d)",
 		cz_storage_is_touch_calibrated());

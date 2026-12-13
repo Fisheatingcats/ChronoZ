@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/devicetree.h>
+
+#if DT_HAS_COMPAT_STATUS_OKAY(chipone_sh8601_lcdc)
+#define DT_DRV_COMPAT chipone_sh8601_lcdc
+#else
 #define DT_DRV_COMPAT chipone_sh8601
+#endif
 
 #include <string.h>
 #include <zephyr/device.h>
@@ -67,6 +73,12 @@ static int sh8601_set_window(const struct device *dev, uint16_t x, uint16_t y,
 				    (const uint8_t *)caset, sizeof(caset));
 	if (ret < 0) {
 		return ret;
+	}
+
+	if (data->bus_ops->set_window != NULL) {
+		data->bus_ops->set_window(dev, x, y,
+					  x + desc->width - 1U,
+					  y + desc->height - 1U);
 	}
 
 	return data->bus_ops->tx_cmd(dev, MIPI_DCS_SET_PAGE_ADDRESS,
@@ -333,6 +345,29 @@ static int sh8601_panel_init_seq(const struct device *dev)
 	enum display_pixel_format init_fmt;
 	int ret;
 
+#if defined(CONFIG_SH8601_BUS_SF32LB_LCDC)
+	static const struct {
+		uint8_t cmd;
+		uint8_t val;
+	} co5300_unlock[] = {
+		{ 0xFEU, 0x20U },
+		{ 0xF4U, 0x5AU },
+		{ 0xF5U, 0x59U },
+		{ 0xFEU, 0x20U },
+		{ 0xF4U, 0xA5U },
+		{ 0xF5U, 0xA5U },
+		{ 0xFEU, 0x00U },
+		{ 0xC4U, 0x80U },
+	};
+	for (size_t i = 0; i < ARRAY_SIZE(co5300_unlock); i++) {
+		ret = data->bus_ops->tx_cmd(dev, co5300_unlock[i].cmd,
+					    &co5300_unlock[i].val, 1U);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+#endif
+
 	if (cfg->initial_pixel_fmt == PANEL_PIXEL_FORMAT_RGB_888) {
 		init_fmt = PIXEL_FORMAT_RGB_888;
 	} else if (cfg->initial_pixel_fmt == PANEL_PIXEL_FORMAT_RGB_565) {
@@ -378,6 +413,17 @@ static int sh8601_panel_init_seq(const struct device *dev)
 
 	data->blanked = false;
 	display_te_sync_set_blanked(&data->te_sync, false);
+
+#if defined(CONFIG_SH8601_BUS_SF32LB_LCDC)
+	{
+		const uint8_t hbm = 0xFFU;
+
+		ret = data->bus_ops->tx_cmd(dev, 0x63U, &hbm, 1U);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+#endif
 
 	return data->bus_ops->tx_cmd(dev, MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
 				     &default_brightness, sizeof(default_brightness));
@@ -451,8 +497,11 @@ static DEVICE_API(display, sh8601_api) = {
 	static struct sh8601_data sh8601_data_##inst;					\
 	static const struct sh8601_config sh8601_cfg_##inst = {				\
 		.bus = {								\
-			.spi = SPI_DT_SPEC_INST_GET(					\
-				inst, SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8)),	\
+			.spi = COND_CODE_1(DT_INST_ON_BUS(inst, spi),			\
+					   (SPI_DT_SPEC_INST_GET(			\
+						inst, SPI_OP_MODE_CONTROLLER |		\
+						SPI_WORD_SET(8))),			\
+					   ({ 0 })),					\
 			.sclk_gpio = GPIO_DT_SPEC_INST_GET_OR(				\
 				inst, sclk_gpios, { 0 }),				\
 			.data_gpios = {							\

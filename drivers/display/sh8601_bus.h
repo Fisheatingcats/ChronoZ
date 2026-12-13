@@ -24,6 +24,8 @@ struct sh8601_bus_ops {
 		      const uint8_t *params, size_t len);
 	int (*tx_pixels)(const struct device *dev, uint8_t cmd,
 			 const uint8_t *data, size_t len);
+	void (*set_window)(const struct device *dev, uint16_t x0, uint16_t y0,
+			   uint16_t x1, uint16_t y1);
 };
 
 /**
